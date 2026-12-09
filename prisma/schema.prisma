@@ -1,0 +1,512 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+// 1. Buyers & Master Catalogs
+model Buyer {
+  id            String   @id @default(uuid())
+  code          String   @unique
+  name          String
+  contactPerson String?
+  phone         String?
+  email         String?
+  country       String?
+  incoterms     String?  @default("FOB")
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  styles        Style[]
+  purchaseOrders PurchaseOrder[]
+}
+
+model BuyerBrand {
+  id        String   @id @default(uuid())
+  buyerId   String
+  name      String
+  remarks   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model ProductType {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  category  String   @default("Knit") // Knit, Woven, Sweater
+  remarks   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model Season {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  code      String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+}
+
+model GarmentPart {
+  id                String   @id @default(uuid())
+  name              String   @unique // NECK RIB, BODY, SLEEVE, COLLAR, CUFF
+  useArea           String   @default("Body") // Body, Trims, Binding
+  sortingOrder      Int      @default(0)
+  knitBillOnPcs     Boolean  @default(false)
+  knitProgSizeWise  Boolean  @default(false)
+  considerAsRib     Boolean  @default(false)
+  isActive          Boolean  @default(true)
+}
+
+model JobSerialFormat {
+  id          String   @id @default(uuid())
+  company     String   @default("Regards Fashion Ltd.")
+  pattern1    String   @default("YY") // YY or YYYY
+  pattern2    String   @default("Buyer") // Buyer Prefix
+  pattern3    String   @default("0001") // Sequence format
+  separator   String   @default("-")
+  sameForPo   Boolean  @default(true)
+  updatedAt   DateTime @updatedAt
+}
+
+model CuttingLimitSet {
+  id                String   @id @default(uuid())
+  buyerId           String
+  buyerName         String
+  itemType          String
+  orderQtyFrom      Int
+  orderQtyTo        Int
+  excessCutAllowed  Float    @default(3.0) // %
+  shortShipAllowed  Float    @default(2.0) // %
+  requiresMdApproval Boolean @default(true)
+}
+
+// 2. Style Master & Bill of Materials (BOM)
+model Style {
+  id               String   @id @default(uuid())
+  buyerId          String
+  buyer            Buyer    @relation(fields: [buyerId], references: [id])
+  styleNo          String
+  description      String?
+  productType      String
+  season           String
+  department       String?  // Men, Ladies, Boys, Girls
+  smv              Float    @default(0.0) // Standard Minute Value
+  fobPrice         Float    @default(0.0)
+  targetCm         Float    @default(0.0)
+  currency         String   @default("USD")
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+
+  fabricBoms       StyleFabricBom[]
+  purchaseOrders   PurchaseOrder[]
+  setBreakdowns    StyleSetBreakdown[]
+
+  @@unique([buyerId, styleNo])
+}
+
+model StyleSetBreakdown {
+  id               String   @id @default(uuid())
+  parentStyleId    String
+  parentStyle      Style    @relation(fields: [parentStyleId], references: [id], onDelete: Cascade)
+  componentStyleNo String   // e.g. STYLE-TOP, STYLE-BOTTOM
+  componentColor   String?
+  componentRatio   Int      @default(1) // 1:1, 2:1
+}
+
+model StyleFabricBom {
+  id                 String   @id @default(uuid())
+  styleId            String
+  style              Style    @relation(fields: [styleId], references: [id], onDelete: Cascade)
+  gmtPartName        String
+  fabricStructure    String   // Single Jersey, 1x1 Rib, Fleece
+  yarnCount          String   // 30/1 Ne, 26/1 Ne
+  gsm                Float    // e.g. 180
+  composition        String   // 100% Cotton, 95/5 Spandex
+  dyeingType         String?  // Piece Dye, Yarn Dye
+  consumptionPerDzn  Float    // Calculated Kg/Dzn
+  wastagePct         Float    @default(5.0)
+}
+
+// 3. Purchase Orders & Combined Batches
+model PurchaseOrder {
+  id              String   @id @default(uuid())
+  buyerId         String
+  buyer           Buyer    @relation(fields: [buyerId], references: [id])
+  styleId         String
+  style           Style    @relation(fields: [styleId], references: [id])
+  poNo            String
+  jobNo           String?
+  orderDate       DateTime
+  shipmentDate    DateTime
+  orderQty        Int
+  unitPrice       Float
+  excessCutPct    Float    @default(3.0)
+  status          String   @default("Confirmed")
+  createdAt       DateTime @default(now())
+
+  colorBreakdowns PoBreakdown[]
+  workOrders      WorkOrder[]
+  dailyTargets    DailySewingTarget[]
+  rejections      GarmentRejection[]
+
+  @@unique([poNo, styleId])
+}
+
+model PoBreakdown {
+  id         String        @id @default(uuid())
+  poId       String
+  po         PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  colorName  String
+  colorCode  String?
+  sizeLabel  String        // XS, S, M, L, XL, XXL
+  quantity   Int
+
+  @@unique([poId, colorName, sizeLabel])
+}
+
+model JobPoCombine {
+  id           String   @id @default(uuid())
+  jobNo        String
+  poId         String
+  allocatedQty Int
+  createdAt    DateTime @default(now())
+}
+
+// 4. Procurement Work Orders (8 Types)
+model WorkOrder {
+  id             String          @id @default(uuid())
+  workOrderNo    String          @unique
+  woType         String          // Fabric, Block, Process, YarnDye, YarnTwist, Embellishment, Accessories, GeneralAccessories
+  poId           String
+  purchaseOrder  PurchaseOrder   @relation(fields: [poId], references: [id])
+  supplierName   String
+  supplierContact String?
+  issueDate      DateTime
+  deliveryDate   DateTime
+  totalAmount    Float           @default(0.0)
+  approvalStatus String          @default("Pending") // Pending, Checked, Approved, HOD, ED
+  createdAt      DateTime        @default(now())
+
+  items          WorkOrderItem[]
+}
+
+model WorkOrderItem {
+  id          String    @id @default(uuid())
+  workOrderId String
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  itemColor   String?
+  uom         String    // Kg, Yds, Cones, Gross, GG, Pcs, Dzn
+  bookingQty  Float
+  unitPrice   Float
+  totalPrice  Float
+}
+
+// 5. Production Lines & Floor Operations
+model ProductionLine {
+  id           String   @id @default(uuid())
+  factoryName  String   @default("Regards Fashion Ltd.")
+  floorName    String
+  lineNumber   String
+  isActive     Boolean  @default(true)
+
+  dailyTargets DailySewingTarget[]
+
+  @@unique([factoryName, floorName, lineNumber])
+}
+
+model DailySewingTarget {
+  id                  String             @id @default(uuid())
+  lineId              String
+  line                ProductionLine     @relation(fields: [lineId], references: [id])
+  poId                String
+  purchaseOrder       PurchaseOrder      @relation(fields: [poId], references: [id])
+  targetDate          DateTime
+  targetHours         Float              @default(8.0)
+  targetEfficiencyPct Float
+  operatorsCount      Int
+  helpersCount        Int                @default(0)
+  ironManCount        Int                @default(0)
+  hourlyTarget        Int
+  totalDailyTarget    Int
+
+  hourlyOutputs       HourlySewingOutput[]
+
+  @@unique([lineId, poId, targetDate])
+}
+
+model HourlySewingOutput {
+  id              String            @id @default(uuid())
+  targetId        String
+  dailyTarget     DailySewingTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  hourSlot        Int               // 1 to 10
+  isOvertime      Boolean           @default(false)
+  actualOutput    Int               @default(0)
+  rejectQty       Int               @default(0)
+  recheckQty      Int               @default(0)
+  actualOperators Int?
+  actualHelpers   Int?
+  recordedAt      DateTime          @default(now())
+
+  @@unique([targetId, hourSlot])
+}
+
+// 6. Quality Rejections & Defect Tracking
+model GarmentRejection {
+  id              String        @id @default(uuid())
+  poId            String
+  purchaseOrder   PurchaseOrder @relation(fields: [poId], references: [id])
+  colorName       String
+  sizeLabel       String
+  cuttingReject   Int           @default(0)
+  sewingReject    Int           @default(0)
+  finishingReject Int           @default(0)
+  totalReject     Int           @default(0)
+  recordedDate    DateTime      @default(now())
+}
+
+// 7. Finishing Target, Manpower & Hourly Floor Monitoring
+model DailyFinishingTarget {
+  id                  String                    @id @default(uuid())
+  factoryName         String                    @default("Regards Fashion Ltd.")
+  floorName           String
+  lineNo              String
+  targetDate          DateTime
+  targetHour          Float                     @default(8.0)
+  targetEfficiencyPct Float                     @default(85.0)
+  qualityManCount     Int                       @default(2)
+  ironManCount        Int                       @default(4)
+  suckerManCount      Int                       @default(2)
+  polyManCount        Int                       @default(4)
+  packingManCount     Int                       @default(4)
+  remarks             String?
+  createdAt           DateTime                  @default(now())
+
+  hourlyOutputs       HourlyFinishingOutput[]
+  allocations         FinishingTargetAllocation[]
+
+  @@unique([factoryName, floorName, lineNo, targetDate])
+}
+
+model FinishingTargetAllocation {
+  id            String               @id @default(uuid())
+  targetId      String
+  target        DailyFinishingTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  buyerName     String
+  styleNo       String
+  poNo          String
+  orderQty      Int                  @default(0)
+  dayTarget     Int                  @default(0)
+  targetPerHour Int                  @default(0)
+  requiredHour  Float                @default(8.0)
+  efficiencyPct Float                @default(85.0)
+  remarks       String?
+}
+
+model HourlyFinishingOutput {
+  id           String               @id @default(uuid())
+  targetId     String
+  target       DailyFinishingTarget @relation(fields: [targetId], references: [id], onDelete: Cascade)
+  hourSlot     Int
+  qualityMan   Int                  @default(2)
+  ironMan      Int                  @default(4)
+  suckerMan    Int                  @default(2)
+  polyMan      Int                  @default(4)
+  packingMan   Int                  @default(4)
+  actualPacked Int                  @default(0)
+  rejectQty    Int                  @default(0)
+  recordedAt   DateTime             @default(now())
+
+  @@unique([targetId, hourSlot])
+}
+
+// 8. Payroll & HRMS Models
+model EmployeePayroll {
+  id             String    @id @default(uuid())
+  empCode        String    @unique
+  empName        String
+  designation    String
+  department     String
+  section        String
+  category       String    @default("Staff") // Staff, Worker, Operator
+  unit           String    @default("Regards Fashion Ltd.")
+  floorName      String?
+  lineNumber     String?
+  grossSalary    Float     @default(15000.0)
+  dateOfJoining  DateTime  @default(now())
+  proximityCard  String?
+  status         String    @default("Active") // Active, Inactive, Lefty
+  payMode        String    @default("Bank")   // Bank, Cash, Mobile Banking
+  bankName       String?
+  accountNo      String?
+  phone          String?
+  email          String?
+  nidNumber      String?
+  bloodGroup     String?
+  gender         String?   @default("Male")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  attendances    AttendanceRecord[]
+  leaveRequests  LeaveApplication[]
+}
+
+model AttendanceRecord {
+  id           String          @id @default(uuid())
+  empId        String
+  employee     EmployeePayroll @relation(fields: [empId], references: [id], onDelete: Cascade)
+  empCode      String
+  attendDate   DateTime
+  inTime       String?         // e.g. "08:00 AM"
+  outTime      String?         // e.g. "05:00 PM"
+  lateMinutes  Int             @default(0)
+  workingHours Float           @default(8.0)
+  overtimeHours Float          @default(0.0)
+  earlyOut     Boolean         @default(false)
+  status       String          @default("P") // P (Present), A (Absent), L (Late), W (Weekend), H (Holiday)
+  shiftName    String          @default("General 8H")
+  remarks      String?
+
+  @@unique([empCode, attendDate])
+}
+
+model LeaveApplication {
+  id            String          @id @default(uuid())
+  empId         String
+  employee      EmployeePayroll @relation(fields: [empId], references: [id], onDelete: Cascade)
+  empCode       String
+  leaveType     String          // Casual Leave (CL), Sick Leave (SL), Earned Leave (EL)
+  startDate     DateTime
+  endDate       DateTime
+  totalDays     Int
+  reason        String
+  status        String          @default("Pending") // Pending, Approved, Rejected
+  currentLevel  Int             @default(1)
+  finalApproved Boolean         @default(false)
+  appliedBy     String?         // Employee self or Proxy Line Supervisor
+  createdAt     DateTime        @default(now())
+}
+
+model ManpowerBudget {
+  id               String   @id @default(uuid())
+  unit             String   @default("Regards Fashion Ltd.")
+  empCategory      String
+  department       String
+  section          String
+  lineNumber       String?
+  designationGroup String
+  existingManpower Int      @default(0)
+  budgetManpower   Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  @@unique([unit, department, section, designationGroup])
+}
+
+model ManpowerRequisition {
+  id               String   @id @default(uuid())
+  requisitionNo    String   @unique // e.g. RFL-MPREQ-0000001
+  unit             String   @default("Regards Fashion Ltd.")
+  requisitionDate  DateTime @default(now())
+  department       String
+  section          String
+  lineNumber       String?
+  existingCount    Int      @default(0)
+  budgetCount      Int      @default(0)
+  requiredCount    Int      @default(0)
+  status           String   @default("Pending")
+  remarks          String?
+  createdAt        DateTime @default(now())
+}
+
+// 9. Multi-Tier Approval Workflow Engine
+model ApprovalGroup {
+  id           String   @id @default(uuid())
+  groupName    String   @unique
+  factoryName  String   @default("Regards Fashion Ltd.")
+  approvalType String   // Leave Application, Manual Attendance, MP Requisition
+  levelsCount  Int      @default(2) // Level 2 -> Level 1
+  createdAt    DateTime @default(now())
+
+  members      ApprovalGroupMember[]
+}
+
+model ApprovalGroupMember {
+  id           String        @id @default(uuid())
+  groupId      String
+  group        ApprovalGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  levelNumber  Int           // Level 1 = Final Approver, Level N = Initial
+  username     String
+  userRole     String
+}
+
+// 10. System Users, Security & Audit
+model User {
+  id                  String         @id @default(uuid())
+  username            String         @unique
+  email               String         @unique
+  name                String
+  passwordHash        String
+  role                String         @default("MERCHANDISER")
+  roleName            String         @default("Production Merchandiser")
+  factory             String         @default("Regards Fashion Ltd.")
+  isActive            Boolean        @default(true)
+  twoFactorEnabled    Boolean        @default(false)
+  failedLoginAttempts Int            @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  otpTokens           OtpToken[]
+  refreshTokens       RefreshToken[]
+  auditLogs           AuditLog[]
+}
+
+model OtpToken {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose    String   // LOGIN_2FA | PASSWORD_RESET | EMAIL_VERIFY
+  otpHash    String
+  attempts   Int      @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime @default(now())
+
+  @@index([userId, purpose])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action     String   // LOGIN, LOGIN_FAILED, OTP_VERIFIED, CREATE, UPDATE, DELETE
+  entity     String   // Auth, Buyer, Style, PurchaseOrder, etc.
+  entityId   String?
+  ipAddress  String?
+  userAgent  String?
+  metadata   String?
+  createdAt  DateTime @default(now())
+
+  @@index([entity, createdAt])
+  @@index([userId, createdAt])
+}
+

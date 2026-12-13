@@ -705,3 +705,106 @@ model SubcontractChallan {
   createdAt   DateTime @default(now())
 }
 
+// 15. Planning & TNA
+model TnaSchedule {
+  id           String    @id @default(uuid())
+  factoryName  String    @default("Regards Fashion Ltd.")
+  buyerName    String
+  jobNumber    String
+  poNo         String
+  styleNo      String
+  orderQty     Int
+  delMonth     String
+  shipmentDate DateTime
+  taskName     String
+  planDate     DateTime
+  actualDate   DateTime?
+  askingDate   DateTime?
+  d2g          Int       @default(0)
+  cfCode       String?
+  comment      String?
+  notes        String?
+  changedBy    String?
+  status       String    @default("Pending") // Pending | In Progress | Completed
+  escalatedToMd Boolean  @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([buyerName, status])
+  @@index([planDate, actualDate])
+}
+
+// 16. Commercial & Export
+model BtbLc {
+  id             String   @id @default(uuid())
+  btbLcNo        String   @unique
+  masterExportLc String
+  supplierName   String
+  category       String   @default("Fabric") // Fabric | Yarn | Accessories
+  valueUsd       Float
+  maturityDate   DateTime
+  issuingBank    String
+  status         String   @default("Open") // Open | Matured | Settled
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([category, status])
+}
+
+model ExportShipment {
+  id              String   @id @default(uuid())
+  shipmentNo      String   @unique
+  poNo            String
+  buyerName       String
+  styleNo         String
+  invoiceNo       String   @unique
+  exFactoryDate   DateTime
+  mode            String   @default("Sea") // Sea | Air
+  cartons         Int
+  shippedPcs      Int
+  fobUsd          Float
+  blAwbNo         String?
+  destinationPort String
+  status          String   @default("Booked") // Booked | On Board | Delivered
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([buyerName, status])
+}
+
+// 17. Maintenance & Compliance
+model MachineMaintenance {
+  id              String    @id @default(uuid())
+  assetTag        String    @unique
+  machineType     String
+  machineName     String
+  brandModel      String
+  floorName       String
+  lineNo          String
+  lastServiceDate DateTime?
+  nextServiceDate DateTime
+  status          String    @default("Operational") // Operational | Under Maintenance | Breakdown
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([floorName, lineNo, status])
+}
+
+model ComplianceAudit {
+  id             String   @id @default(uuid())
+  auditCode      String   @unique
+  standardName   String
+  auditBody      String
+  auditDate      DateTime
+  expiryDate     DateTime
+  gradeScore     String
+  openCaps       Int      @default(0)
+  remarks        String?
+  certificateUrl String?
+  status         String   @default("Valid") // Valid | Expiring Soon | Expired
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status, expiryDate])
+}
+

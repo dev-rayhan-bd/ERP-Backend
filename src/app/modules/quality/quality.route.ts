@@ -9,6 +9,8 @@ import { sendResponse } from '@/app/utils/sendResponse';
 import { prisma } from '@/app/lib/prisma';
 import { QueryBuilder } from '@/app/builder/QueryBuilder';
 import { enqueueAuditLog } from '@/app/lib/queue';
+import { ProductionController } from '@/app/modules/production/production.controller';
+import { createRejectionSchema } from '@/app/modules/production/production.validation';
 
 const router = Router();
 const qcWrite = auth('PRODUCTION', 'PLANNER');
@@ -89,6 +91,15 @@ router.post(
 
     sendResponse(res, { statusCode: httpStatus.CREATED, message: 'QC inspection recorded', data });
   })
+);
+
+router.get('/rejections', qcRead, ProductionController.listRejections);
+router.post(
+  '/rejections',
+  qcWrite,
+  idempotencyGuard(),
+  validateRequest(createRejectionSchema),
+  ProductionController.createRejection
 );
 
 export const QualityRoutes = router;

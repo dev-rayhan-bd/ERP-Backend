@@ -3,8 +3,12 @@ import jwt from 'jsonwebtoken';
 import app from '@/app';
 import { config } from '@/app/config';
 import { prisma } from '@/app/lib/prisma';
+import { closeRedis } from '@/app/lib/redis';
 
 describe('ERP Modules Security, RBAC & Validation', () => {
+  afterAll(async () => {
+    await closeRedis();
+  });
   const routesToGuard = [
     ['get', '/api/v1/dashboard/summary'],
     ['get', '/api/v1/merchandising/buyers'],
@@ -15,6 +19,16 @@ describe('ERP Modules Security, RBAC & Validation', () => {
     ['get', '/api/v1/payroll/employees'],
     ['get', '/api/v1/payroll/leaves'],
     ['get', '/api/v1/settings/approval-groups'],
+    ['get', '/api/v1/settings/roles'],
+    ['get', '/api/v1/inventory/fabric-lots'],
+    ['get', '/api/v1/quality/inspections'],
+    ['get', '/api/v1/subcontract/challans'],
+    ['get', '/api/v1/planning/tna'],
+    ['get', '/api/v1/planning/missing-dates'],
+    ['get', '/api/v1/commercial/btb-lcs'],
+    ['get', '/api/v1/commercial/shipments'],
+    ['get', '/api/v1/compliance/machines'],
+    ['get', '/api/v1/compliance/audits'],
     ['get', '/api/v1/dashboard/audit-logs'],
   ] as const;
 

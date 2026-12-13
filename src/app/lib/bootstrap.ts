@@ -12,10 +12,20 @@ async function seedSuperAdminIfMissing(): Promise<void> {
     where: {
       OR: [{ email }, { username }, { role: 'SUPERADMIN' }],
     },
-    select: { id: true },
+    select: { id: true, passwordHash: true },
   });
 
-  if (existing) return;
+  if (existing) {
+    // Upgrade legacy non-bcrypt hash (e.g. from pre-refactor scrypt seed) to bcrypt
+    if (!existing.passwordHash.startsWith('$2')) {
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: { passwordHash: await hashPassword(password) },
+      });
+      console.log(`[bootstrap] Upgraded SUPERADMIN password hash to bcrypt (${email})`);
+    }
+    return;
+  }
 
   await prisma.user.create({
     data: {

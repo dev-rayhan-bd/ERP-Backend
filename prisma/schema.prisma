@@ -99,6 +99,7 @@ model Style {
   fobPrice         Float    @default(0.0)
   targetCm         Float    @default(0.0)
   currency         String   @default("USD")
+  imageUrl         String?
   isActive         Boolean  @default(true)
   createdAt        DateTime @default(now())
 
@@ -508,5 +509,199 @@ model AuditLog {
 
   @@index([entity, createdAt])
   @@index([userId, createdAt])
+}
+
+// 11. Dynamic RBAC & Idempotency
+model Role {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  description String?
+  color       String           @default("bg-blue-500/10 text-blue-600 border-blue-200")
+  isSystem    Boolean          @default(false)
+  isActive    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  permissions RolePermission[]
+}
+
+model RolePermission {
+  id          String  @id @default(uuid())
+  roleId      String
+  role        Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  moduleGroup String
+  moduleName  String
+  routePath   String
+  canRead     Boolean @default(true)
+  canCreate   Boolean @default(false)
+  canUpdate   Boolean @default(false)
+  canDelete   Boolean @default(false)
+  canApprove  Boolean @default(false)
+
+  @@unique([roleId, routePath])
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(uuid())
+  key          String   @unique
+  method       String
+  path         String
+  statusCode   Int
+  responseBody String
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+}
+
+// 12. Merchandising Extensions
+model BuyingAgent {
+  id            String   @id @default(uuid())
+  name          String   @unique
+  agentType     String   @default("Foreign") // Foreign | Local
+  contactPerson String?
+  phone         String?
+  email         String?
+  commissionPct Float    @default(0.0)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+}
+
+model SizeLibrary {
+  id           String   @id @default(uuid())
+  buyerName    String
+  sortOrder    Int      @default(1)
+  sizeCode     String
+  displayLabel String
+  inseamOption String   @default("Regular")
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  @@unique([buyerName, sizeCode, inseamOption])
+}
+
+model StyleCosting {
+  id                 String   @id @default(uuid())
+  styleId            String   @unique
+  fobPerDzn          Float    @default(0.0)
+  fabricCostPerDzn   Float    @default(0.0)
+  trimsCostPerDzn    Float    @default(0.0)
+  printEmbCost       Float    @default(0.0)
+  washCost           Float    @default(0.0)
+  cmCostPerDzn       Float    @default(0.0)
+  commercialTestCost Float    @default(0.0)
+  freightCost        Float    @default(0.0)
+  commissionPct      Float    @default(0.0)
+  totalCost          Float    @default(0.0)
+  netProfit          Float    @default(0.0)
+  profitPct          Float    @default(0.0)
+  updatedAt          DateTime @updatedAt
+}
+
+// 13. Fabric & Trims Inventory
+model FabricInventoryLot {
+  id           String   @id @default(uuid())
+  itemCode     String   @unique
+  dyeLotNo     String
+  buyerName    String
+  styleNo      String
+  fabricType   String
+  yarnCount    String
+  color        String
+  gsm          Float
+  receivedKg   Float    @default(0.0)
+  issuedKg     Float    @default(0.0)
+  reorderKg    Float    @default(100.0)
+  rackLocation String?
+  status       String   @default("In Stock")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model TrimsInventorySku {
+  id           String   @id @default(uuid())
+  skuCode      String   @unique
+  category     String
+  description  String
+  buyerName    String
+  poNo         String
+  uom          String   @default("Pcs")
+  receivedQty  Float    @default(0.0)
+  issuedQty    Float    @default(0.0)
+  reorderLevel Float    @default(100.0)
+  binLocation  String?
+  status       String   @default("In Stock")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+// 14. Production Extensions, Quality & Subcontract
+model DailyCuttingTarget {
+  id         String   @id @default(uuid())
+  tableNo    String
+  buyerName  String
+  styleNo    String
+  poNo       String
+  orderQty   Int
+  cutBalance Int      @default(0)
+  dayTarget  Int
+  actualCut  Int      @default(0)
+  targetDate DateTime @default(now())
+  status     String   @default("Running")
+  createdAt  DateTime @default(now())
+}
+
+model LineEmployeeAssignment {
+  id             String   @id @default(uuid())
+  empCode        String
+  empName        String
+  designation    String
+  floorName      String
+  lineNo         String
+  operationSkill String
+  employmentType String   @default("Permanent")
+  grossSalary    Float    @default(15000.0)
+  status         String   @default("Active on Line")
+  createdAt      DateTime @default(now())
+
+  @@unique([empCode, lineNo])
+}
+
+model QcInspection {
+  id            String   @id @default(uuid())
+  inspectionNo  String   @unique
+  qcStage       String   // Cutting | Sewing Inline | Sewing Endline | Finishing
+  lineNo        String
+  buyerName     String
+  styleNo       String
+  poNo          String
+  checkedQty    Int
+  passedQty     Int
+  alterQty      Int      @default(0)
+  rejectQty     Int      @default(0)
+  defectsCount  Int      @default(0)
+  dhuPct        Float    @default(0.0)
+  topDefect     String?
+  inspectorName String
+  aqlResult     String   @default("PASS")
+  inspectedAt   DateTime @default(now())
+}
+
+model SubcontractChallan {
+  id          String   @id @default(uuid())
+  challanNo   String   @unique
+  processType String   // Garment Wash | Screen Print | AOP | Embroidery
+  vendorName  String
+  buyerName   String
+  styleNo     String
+  poNo        String
+  colorName   String
+  sentPcs     Int
+  receivedPcs Int      @default(0)
+  ratePerPc   Float    @default(0.0)
+  returnDate  DateTime
+  status      String   @default("Issued") // Issued | Partial | Closed
+  createdAt   DateTime @default(now())
 }
 

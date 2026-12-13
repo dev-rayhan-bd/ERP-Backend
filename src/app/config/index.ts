@@ -52,6 +52,15 @@ const envSchema = z.object({
   SUPER_ADMIN_USERNAME: z.string().optional().default('SUPERADMIN'),
   SUPER_ADMIN_NAME: z.string().optional().default('Regards Tech Super Admin'),
   SUPER_ADMIN_PASSWORD: z.string().optional().default('ChangeMe@1234!'),
+
+  STORAGE_PROVIDER: z.enum(['auto', 's3', 'cloudinary']).optional().default('auto'),
+  CLOUDINARY_CLOUD_NAME: z.string().optional().default(''),
+  CLOUDINARY_API_KEY: z.string().optional().default(''),
+  CLOUDINARY_API_SECRET: z.string().optional().default(''),
+  AWS_REGION: z.string().optional().default('ap-southeast-1'),
+  AWS_S3_BUCKET: z.string().optional().default(''),
+  AWS_ACCESS_KEY_ID: z.string().optional().default(''),
+  AWS_SECRET_ACCESS_KEY: z.string().optional().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -108,5 +117,19 @@ export const config = {
     username: raw.SUPER_ADMIN_USERNAME.toUpperCase(),
     name: raw.SUPER_ADMIN_NAME,
     password: raw.SUPER_ADMIN_PASSWORD,
+  },
+  storage: {
+    provider: raw.STORAGE_PROVIDER,
+    cloudinary: {
+      cloudName: raw.CLOUDINARY_CLOUD_NAME.trim(),
+      apiKey: raw.CLOUDINARY_API_KEY.trim(),
+      apiSecret: raw.CLOUDINARY_API_SECRET.trim(),
+    },
+    s3: {
+      region: raw.AWS_REGION.trim(),
+      bucket: raw.AWS_S3_BUCKET.trim(),
+      accessKeyId: raw.AWS_ACCESS_KEY_ID.trim(),
+      secretAccessKey: raw.AWS_SECRET_ACCESS_KEY.trim(),
+    },
   },
 } as const;

@@ -30,6 +30,13 @@ describe('ERP Modules Security, RBAC & Validation', () => {
     ['get', '/api/v1/compliance/machines'],
     ['get', '/api/v1/compliance/audits'],
     ['get', '/api/v1/dashboard/audit-logs'],
+    ['get', '/api/v1/accounting/overview'],
+    ['get', '/api/v1/accounting/accounts'],
+    ['get', '/api/v1/accounting/vouchers'],
+    ['get', '/api/v1/accounting/export-lcs'],
+    ['get', '/api/v1/payroll/overview'],
+    ['get', '/api/v1/payroll/salary-sheet'],
+    ['get', '/api/v1/payroll/tour-entries'],
   ] as const;
 
   it.each(routesToGuard)(

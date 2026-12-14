@@ -808,3 +808,108 @@ model ComplianceAudit {
   @@index([status, expiryDate])
 }
 
+// 18. Accounting & Finance
+model ChartOfAccount {
+  id             String              @id @default(uuid())
+  code           String              @unique
+  name           String
+  accountType    String              // Asset | Liability | Income | Expense
+  subGroup       String
+  openingBalance Float               @default(0.0)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  vouchers       AccountingVoucher[]
+}
+
+model AccountingVoucher {
+  id            String         @id @default(uuid())
+  voucherNo     String         @unique
+  voucherType   String         // Payment | Receipt | Journal | Contra
+  voucherDate   DateTime       @default(now())
+  accountId     String
+  account       ChartOfAccount @relation(fields: [accountId], references: [id])
+  contraAccount String
+  partyType     String?
+  partyName     String?
+  referenceNo   String?
+  amount        Float
+  drCr          String         // Dr | Cr
+  narration     String
+  status        String         @default("Posted")
+  createdAt     DateTime       @default(now())
+
+  @@index([voucherType, voucherDate])
+}
+
+model ExportLc {
+  id             String   @id @default(uuid())
+  lcNo           String   @unique
+  invoiceNo      String
+  buyerName      String
+  poNo           String
+  lcValue        Float
+  realizedAmount Float    @default(0.0)
+  issueDate      DateTime @default(now())
+  maturityDate   DateTime
+  bankName       String
+  status         String   @default("Open") // Open | Partial | Realized
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// 19. Payroll Salary Sheet, Tour & Media
+model SalaryRun {
+  id              String   @id @default(uuid())
+  monthKey        String
+  empCode         String
+  empName         String
+  department      String
+  designation     String
+  grossSalary     Float
+  basicSalary     Float
+  houseRent       Float
+  medicalAllow    Float
+  conveyanceAllow Float
+  foodAllow       Float
+  presentDays     Int      @default(26)
+  absentDays      Int      @default(0)
+  lateDays        Int      @default(0)
+  otHours         Float    @default(0)
+  otAmount        Float    @default(0)
+  attendanceBonus Float    @default(0)
+  absentDeduction Float    @default(0)
+  advanceDeduction Float   @default(0)
+  netPayable      Float
+  payMode         String   @default("Bank")
+  status          String   @default("Generated") // Generated | Paid
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([monthKey, empCode])
+}
+
+model TourEntry {
+  id          String   @id @default(uuid())
+  empCode     String
+  empName     String
+  type        String   // Factory Outside Duty | Short Leave (Personal) | Official Tour
+  date        String
+  timeSlot    String
+  destination String
+  reason      String
+  status      String   @default("Pending") // Pending | Approved | Rejected
+  createdAt   DateTime @default(now())
+}
+
+model EmployeeMedia {
+  id        String   @id @default(uuid())
+  empCode   String
+  mediaType String   // photo | nominee | signature | thumb
+  fileName  String
+  url       String
+  createdAt DateTime @default(now())
+
+  @@unique([empCode, mediaType])
+}
+

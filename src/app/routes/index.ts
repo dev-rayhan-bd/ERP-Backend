@@ -7,6 +7,8 @@ import { MerchandisingExtRoutes } from '@/app/modules/merchandising/merchandisin
 import { ProductionRoutes } from '@/app/modules/production/production.route';
 import { ProductionExtRoutes } from '@/app/modules/production/production-ext.route';
 import { PayrollRoutes } from '@/app/modules/payroll/payroll.route';
+import { PayrollExtRoutes } from '@/app/modules/payroll/payroll-ext.route';
+import { AccountingRoutes } from '@/app/modules/accounting/accounting.route';
 import { SettingsRoutes } from '@/app/modules/settings/settings.route';
 import { RolesRoutes } from '@/app/modules/settings/roles.route';
 import { InventoryRoutes } from '@/app/modules/inventory/inventory.route';
@@ -46,6 +48,8 @@ router.use('/planning', PlanningRoutes);
 router.use('/commercial', CommercialRoutes);
 router.use('/compliance', ComplianceRoutes);
 router.use('/payroll', PayrollRoutes);
+router.use('/payroll', PayrollExtRoutes);
+router.use('/accounting', AccountingRoutes);
 router.use('/settings/roles', RolesRoutes);
 router.use('/settings', SettingsRoutes);
 

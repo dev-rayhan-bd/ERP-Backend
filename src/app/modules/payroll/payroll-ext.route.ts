@@ -394,4 +394,78 @@ router.post(
   })
 );
 
+// HR & Payroll Reference Masters
+router.get(
+  '/master-config',
+  hrRead,
+  catchAsync(async (_req, res) => {
+    const data = await getOrSetCache('erp:v1:payroll:master-config', 300, async () => ({
+      shifts: [
+        { name: 'General 8H', inTime: '08:00 AM', outTime: '05:00 PM', grace: '15m', lunch: '01:00 PM - 02:00 PM', workHours: 8.0 },
+        { name: 'Overtime 10H', inTime: '08:00 AM', outTime: '07:00 PM', grace: '15m', lunch: '01:00 PM - 02:00 PM', workHours: 10.0 },
+        { name: 'Night 12H', inTime: '08:00 PM', outTime: '08:00 AM', grace: '10m', lunch: '12:00 AM - 01:00 AM', workHours: 12.0 },
+      ],
+      earnLeaveRules: [
+        { title: 'Working Day Formula', formula: 'P (Total Present Days)', detail: 'Only actual present punches count towards annual earned leave accrual.' },
+        { title: 'Earn Leave Days Calculation', formula: 'P / 18', detail: 'Workers gain 1 day of paid earned leave for every 18 days of factory presence.' },
+        { title: 'Earn Leave Daily Rate', formula: 'Gross Salary / 30', detail: 'Encashment daily wage calculated against full gross salary.' },
+        { title: 'Payable Cash Formula', formula: '(Previous + New - Observed) * 0.5', detail: 'Max statutory accumulation: 40 Days. 50% paid as cash at year end.' },
+      ],
+      bonusRules: {
+        workerBonusBdt: 800,
+        staffBonusBdt: 0,
+        maxLateDaysAllowed: 0,
+        maxLeaveDaysAllowed: 0,
+      },
+      unitBankMappings: [
+        { unit: 'Regards Fashion Ltd. (Unit 1)', bankName: 'Dutch-Bangla Bank PLC (DBBL)', branch: 'Gulshan Corporate', routingNo: '090261724', accountNo: '105-110-0048219' },
+        { unit: 'Regards Knit Composite (Unit 2)', bankName: 'BRAC Bank PLC', branch: 'Gazipur SME', routingNo: '060331458', accountNo: '1501-2044-9182-001' },
+      ],
+    }));
+
+    sendResponse(res, { statusCode: httpStatus.OK, message: 'HR master configurations retrieved', data });
+  })
+);
+
+// HR & Recruitment Compliance Reports
+router.get(
+  '/reports',
+  hrRead,
+  catchAsync(async (_req, res) => {
+    const data = await getOrSetCache('erp:v1:payroll:reports', 30, async () => {
+      const [employees, attendances, leaves] = await Promise.all([
+        prisma.employeePayroll.findMany({ orderBy: { empCode: 'asc' } }),
+        prisma.attendanceRecord.findMany({ take: 500, orderBy: { attendDate: 'desc' }, include: { employee: true } }),
+        prisma.leaveApplication.findMany({ take: 100, orderBy: { createdAt: 'desc' } }),
+      ]);
+
+      const deptBreakdown = new Map<string, { department: string; headcount: number; present: number; late: number; absent: number }>();
+      for (const e of employees) {
+        const cur = deptBreakdown.get(e.department) || { department: e.department, headcount: 0, present: 0, late: 0, absent: 0 };
+        cur.headcount += 1;
+        deptBreakdown.set(e.department, cur);
+      }
+      for (const a of attendances) {
+        const dept = a.employee?.department || 'Sewing';
+        const cur = deptBreakdown.get(dept) || { department: dept, headcount: 0, present: 0, late: 0, absent: 0 };
+        if (a.status === 'P') cur.present += 1;
+        else if (a.status === 'L') cur.late += 1;
+        else if (a.status === 'A') cur.absent += 1;
+        deptBreakdown.set(dept, cur);
+      }
+
+      return {
+        totalEmployees: employees.length,
+        totalAttendanceLogs: attendances.length,
+        pendingLeaves: leaves.filter((l) => l.status === 'Pending').length,
+        absentCount: attendances.filter((a) => a.status === 'A').length,
+        lateCount: attendances.filter((a) => a.status === 'L').length,
+        departmentSummary: Array.from(deptBreakdown.values()),
+      };
+    });
+
+    sendResponse(res, { statusCode: httpStatus.OK, message: 'HR reports summary retrieved', data });
+  })
+);
+
 export const PayrollExtRoutes = router;

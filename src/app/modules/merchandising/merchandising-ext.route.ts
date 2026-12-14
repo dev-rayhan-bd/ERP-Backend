@@ -12,6 +12,7 @@ import {
   uploadImageToStorage,
 } from '@/app/utils/fileUpload';
 import { prisma } from '@/app/lib/prisma';
+import { AppError } from '@/app/errors/AppError';
 import { QueryBuilder } from '@/app/builder/QueryBuilder';
 import { enqueueAuditLog } from '@/app/lib/queue';
 
@@ -197,6 +198,49 @@ router.post(
 
     await enqueueAuditLog({ userId: req.user?.userId, action: 'CREATE_WITH_IMAGE', entity: 'Style', entityId: style.id });
     sendResponse(res, { statusCode: httpStatus.CREATED, message: 'Style created with tech-pack image', data: style });
+  })
+);
+
+// Multi-Piece Set Breakdown
+router.get(
+  '/set-breakdowns',
+  merchRead,
+  catchAsync(async (_req, res) => {
+    const rows = await prisma.styleSetBreakdown.findMany({
+      include: { parentStyle: { include: { buyer: true } } },
+    });
+    sendResponse(res, { statusCode: httpStatus.OK, message: 'Set breakdowns retrieved', data: rows });
+  })
+);
+
+const createSetBreakdownSchema = z.object({
+  body: z.object({
+    parentStyleNo: z.string().trim().min(2),
+    componentStyleNo: z.string().trim().min(2),
+    componentColor: z.string().trim().optional(),
+    componentRatio: z.coerce.number().int().min(1).default(1),
+  }),
+});
+
+router.post(
+  '/set-breakdowns',
+  merchWrite,
+  validateRequest(createSetBreakdownSchema),
+  catchAsync(async (req, res) => {
+    const style = await prisma.style.findFirst({ where: { styleNo: req.body.parentStyleNo } });
+    if (!style) {
+      throw new AppError(httpStatus.NOT_FOUND, `Parent style '${req.body.parentStyleNo}' not found`);
+    }
+    const data = await prisma.styleSetBreakdown.create({
+      data: {
+        parentStyleId: style.id,
+        componentStyleNo: req.body.componentStyleNo,
+        componentColor: req.body.componentColor,
+        componentRatio: req.body.componentRatio,
+      },
+      include: { parentStyle: { include: { buyer: true } } },
+    });
+    sendResponse(res, { statusCode: httpStatus.CREATED, message: 'Set breakdown added', data });
   })
 );
 

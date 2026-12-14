@@ -146,4 +146,22 @@ export const AuthController = {
       data: result.data,
     });
   }),
+
+  updateUser: catchAsync(async (req, res) => {
+    const result = await AuthService.updateUser(String(req.params.id), req.body);
+    sendResponse(res, {
+      statusCode: httpStatus.OK,
+      message: 'User updated successfully',
+      data: result,
+    });
+  }),
+
+  deleteUser: catchAsync(async (req, res) => {
+    const result = await AuthService.deleteUser(String(req.params.id), req.user!.userId);
+    sendResponse(res, {
+      statusCode: httpStatus.OK,
+      message: 'User deleted successfully',
+      data: result,
+    });
+  }),
 };

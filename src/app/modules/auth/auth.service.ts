@@ -426,6 +426,12 @@ export const AuthService = {
     factory?: string;
     twoFactorEnabled?: boolean;
   }) {
+    const normalizedRole = payload.role.trim().toUpperCase();
+    const dbRole = await prisma.role.findUnique({ where: { code: normalizedRole } });
+    if (!dbRole && normalizedRole !== 'SUPERADMIN') {
+      throw new AppError(httpStatus.BAD_REQUEST, `Role '${normalizedRole}' does not exist`);
+    }
+
     const passwordHash = await hashPassword(payload.password);
     const created = await prisma.user.create({
       data: {
@@ -433,8 +439,8 @@ export const AuthService = {
         email: payload.email.toLowerCase(),
         name: payload.name,
         passwordHash,
-        role: payload.role,
-        roleName: payload.roleName ?? payload.role,
+        role: normalizedRole,
+        roleName: payload.roleName ?? dbRole?.name ?? normalizedRole,
         factory: payload.factory ?? 'Regards Fashion Ltd.',
         twoFactorEnabled: payload.twoFactorEnabled ?? false,
       },
@@ -490,5 +496,72 @@ export const AuthService = {
       meta: qb.buildMeta(total),
       data: rows,
     };
+  },
+
+  async updateUser(
+    id: string,
+    payload: {
+      name?: string;
+      role?: string;
+      roleName?: string;
+      factory?: string;
+      isActive?: boolean;
+      password?: string;
+    }
+  ) {
+    const existing = await prisma.user.findUnique({ where: { id } });
+    if (!existing) throw new AppError(httpStatus.NOT_FOUND, 'User not found');
+
+    let nextRole = existing.role;
+    let nextRoleName = payload.roleName ?? existing.roleName;
+    if (payload.role) {
+      nextRole = payload.role.trim().toUpperCase();
+      const dbRole = await prisma.role.findUnique({ where: { code: nextRole } });
+      if (!dbRole && nextRole !== 'SUPERADMIN') {
+        throw new AppError(httpStatus.BAD_REQUEST, `Role '${nextRole}' does not exist`);
+      }
+      nextRoleName = payload.roleName ?? dbRole?.name ?? nextRole;
+    }
+
+    const passwordHash = payload.password ? await hashPassword(payload.password) : undefined;
+    const updated = await prisma.user.update({
+      where: { id },
+      data: {
+        ...(payload.name !== undefined ? { name: payload.name } : {}),
+        ...(payload.role !== undefined ? { role: nextRole, roleName: nextRoleName } : {}),
+        ...(payload.factory !== undefined ? { factory: payload.factory } : {}),
+        ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
+        ...(passwordHash ? { passwordHash } : {}),
+      },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        name: true,
+        role: true,
+        roleName: true,
+        factory: true,
+        isActive: true,
+        twoFactorEnabled: true,
+        lastLoginAt: true,
+        createdAt: true,
+      },
+    });
+    await invalidateCachePrefix(`erp:v1:user:me:${id}`);
+    return updated;
+  },
+
+  async deleteUser(id: string, actorId: string) {
+    if (id === actorId) {
+      throw new AppError(httpStatus.BAD_REQUEST, 'Cannot delete your own active account');
+    }
+    const existing = await prisma.user.findUnique({ where: { id } });
+    if (!existing) throw new AppError(httpStatus.NOT_FOUND, 'User not found');
+    if (existing.role === 'SUPERADMIN') {
+      throw new AppError(httpStatus.FORBIDDEN, 'Cannot delete a Super Admin account');
+    }
+    await prisma.user.delete({ where: { id } });
+    await invalidateCachePrefix(`erp:v1:user:me:${id}`);
+    return { id };
   },
 };

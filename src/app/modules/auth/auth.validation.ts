@@ -51,9 +51,20 @@ export const createUserSchema = z.object({
     email: z.string().trim().email(),
     name: z.string().trim().min(2).max(100),
     password: z.string().min(8),
-    role: z.enum(['SUPERADMIN', 'MERCHANDISER', 'PLANNER', 'PRODUCTION', 'HR_ADMIN']),
+    role: z.string().trim().min(2).max(40),
     roleName: z.string().trim().min(2).optional(),
     factory: z.string().trim().min(2).optional(),
     twoFactorEnabled: z.boolean().optional(),
+  }),
+});
+
+export const updateUserSchema = z.object({
+  body: z.object({
+    name: z.string().trim().min(2).max(100).optional(),
+    role: z.string().trim().min(2).max(40).optional(),
+    roleName: z.string().trim().min(2).optional(),
+    factory: z.string().trim().min(2).optional(),
+    isActive: z.boolean().optional(),
+    password: z.string().min(8).optional(),
   }),
 });

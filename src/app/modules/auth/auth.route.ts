@@ -9,6 +9,7 @@ import {
   loginSchema,
   requestOtpSchema,
   resetPasswordWithOtpSchema,
+  updateUserSchema,
   verifyOtpSchema,
 } from './auth.validation';
 
@@ -40,5 +41,12 @@ router.post(
   validateRequest(createUserSchema),
   AuthController.createUser
 );
+router.patch(
+  '/users/:id',
+  auth('SUPERADMIN'),
+  validateRequest(updateUserSchema),
+  AuthController.updateUser
+);
+router.delete('/users/:id', auth('SUPERADMIN'), AuthController.deleteUser);
 
 export const AuthRoutes = router;

@@ -5,14 +5,9 @@ import { config } from '@/app/config';
 import { AppError } from '@/app/errors/AppError';
 import { prisma } from '@/app/lib/prisma';
 import { hashToken } from '@/app/utils/crypto';
-import { isTokenBlacklisted } from '@/app/lib/redis';
+import { getOrSetCache, isTokenBlacklisted } from '@/app/lib/redis';
 
-export type AppRole =
-  | 'SUPERADMIN'
-  | 'MERCHANDISER'
-  | 'PLANNER'
-  | 'PRODUCTION'
-  | 'HR_ADMIN';
+export type AppRole = string;
 
 export interface AuthenticatedUser {
   userId: string;
@@ -68,10 +63,31 @@ export function auth(...requiredRoles: AppRole[]) {
 
       const userRole = dbUser.role as AppRole;
       if (requiredRoles.length > 0 && userRole !== 'SUPERADMIN' && !requiredRoles.includes(userRole)) {
-        throw new AppError(
-          httpStatus.FORBIDDEN,
-          'You do not have permission to perform this action'
+        const dynRole = await getOrSetCache(`erp:v1:rbac:role:${userRole}`, 60, async () =>
+          prisma.role.findUnique({
+            where: { code: userRole },
+            include: { permissions: true },
+          })
         );
+        const apiPath = req.originalUrl.replace(/^\/api\/v\d+/, '').split('?')[0];
+        const prefix = '/' + (apiPath.split('/').filter(Boolean)[0] || '');
+        const hasDynamicAccess =
+          Boolean(dynRole?.isActive) &&
+          (dynRole?.permissions || []).some((p) => {
+            if (!p.canRead) return false;
+            if (p.routePath === '*') return true;
+            if (prefix === '/payroll' && (p.routePath.startsWith('/payroll') || p.routePath.startsWith('/hr'))) {
+              return true;
+            }
+            return p.routePath.startsWith(prefix);
+          });
+
+        if (!hasDynamicAccess) {
+          throw new AppError(
+            httpStatus.FORBIDDEN,
+            'You do not have permission to perform this action'
+          );
+        }
       }
 
       req.user = {

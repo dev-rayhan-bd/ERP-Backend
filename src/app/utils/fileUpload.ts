@@ -8,7 +8,8 @@ import { config } from '@/app/config';
 import { AppError } from '@/app/errors/AppError';
 
 const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+const ALLOWED_MEDIA_DOC_EXTS = /\.(jpe?g|png|webp|gif|bmp|pdf|csv|xlsx|xls)$/i;
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10MB
 
 export const uploadImageMiddleware = multer({
   storage: multer.memoryStorage(),
@@ -16,6 +17,25 @@ export const uploadImageMiddleware = multer({
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
       cb(new AppError(httpStatus.BAD_REQUEST, 'Only JPEG, PNG, and WEBP images are allowed'));
+      return;
+    }
+    cb(null, true);
+  },
+}).single('image');
+
+export const uploadMediaOrDocMiddleware = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_FILE_SIZE_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const isImageMime = file.mimetype.startsWith('image/');
+    const isDocMime =
+      file.mimetype === 'application/pdf' ||
+      file.mimetype === 'text/csv' ||
+      file.mimetype === 'application/csv' ||
+      file.mimetype === 'application/vnd.ms-excel' ||
+      file.mimetype === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (!isImageMime && !isDocMime && !ALLOWED_MEDIA_DOC_EXTS.test(file.originalname)) {
+      cb(new AppError(httpStatus.BAD_REQUEST, 'Only Image, PDF, Excel (.xlsx/.xls), or CSV files are allowed'));
       return;
     }
     cb(null, true);
@@ -49,7 +69,8 @@ export async function uploadImageToStorage(
   file: Express.Multer.File,
   folder = 'regards-erp'
 ): Promise<{ url: string; provider: 's3' | 'cloudinary' | 'fallback' }> {
-  const ext = file.mimetype.split('/')[1] || 'png';
+  const nameExt = file.originalname.split('.').pop()?.toLowerCase();
+  const ext = nameExt || file.mimetype.split('/')[1] || 'bin';
   const fileKey = `${folder}/${Date.now()}-${crypto.randomBytes(6).toString('hex')}.${ext}`;
 
   if (shouldUseS3()) {
@@ -83,7 +104,7 @@ export async function uploadImageToStorage(
 
     const secureUrl = await new Promise<string>((resolve, reject) => {
       const stream = cloudinary.uploader.upload_stream(
-        { folder, resource_type: 'image' },
+        { folder, resource_type: 'auto', use_filename: true, unique_filename: true },
         (err, result) => {
           if (err || !result?.secure_url) {
             reject(err || new Error('Cloudinary upload failed'));

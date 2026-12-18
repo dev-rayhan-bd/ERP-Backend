@@ -8,7 +8,7 @@ import { catchAsync } from '@/app/utils/catchAsync';
 import { sendResponse } from '@/app/utils/sendResponse';
 import {
   parseFormDataJson,
-  uploadImageMiddleware,
+  uploadMediaOrDocMiddleware,
   uploadImageToStorage,
 } from '@/app/utils/fileUpload';
 import { prisma } from '@/app/lib/prisma';
@@ -66,6 +66,30 @@ const mediaUploadSchema = z.object({
   body: z.object({
     empCode: z.string().trim().min(2),
     mediaType: z.enum(['photo', 'nominee', 'signature', 'thumb']).default('photo'),
+  }),
+});
+
+const bulkEmployeesSchema = z.object({
+  body: z.object({
+    employees: z
+      .array(
+        z.object({
+          empCode: z.string().trim().min(2),
+          empName: z.string().trim().min(2),
+          designation: z.string().trim().min(1).default('Worker'),
+          department: z.string().trim().min(1).default('Sewing'),
+          section: z.string().trim().min(1).default('General'),
+          category: z.string().trim().default('Worker'),
+          unit: z.string().trim().default('Regards Fashion Ltd.'),
+          grossSalary: z.coerce.number().min(0).default(15000),
+          proximityCard: z.string().trim().optional(),
+          payMode: z.string().trim().default('Bank'),
+          phone: z.string().trim().optional(),
+          status: z.string().trim().default('Active'),
+        })
+      )
+      .min(1)
+      .max(1000),
   }),
 });
 
@@ -365,16 +389,16 @@ router.post(
   })
 );
 
-// Bulk Biometric & Employee Media Upload (multipart: `image` + `data`)
+// Bulk Biometric & Employee Media/Document Upload (multipart: `image` + `data`)
 router.post(
   '/employees/media',
   hrWrite,
-  uploadImageMiddleware,
+  uploadMediaOrDocMiddleware,
   parseFormDataJson,
   validateRequest(mediaUploadSchema),
   catchAsync(async (req, res) => {
     if (!req.file) {
-      throw new AppError(httpStatus.BAD_REQUEST, 'Image file is required');
+      throw new AppError(httpStatus.BAD_REQUEST, 'File is required');
     }
     const { empCode, mediaType } = req.body;
     const uploaded = await uploadImageToStorage(req.file, `regards-erp/employees/${mediaType}`);
@@ -391,6 +415,68 @@ router.post(
     });
 
     sendResponse(res, { statusCode: httpStatus.CREATED, message: 'Employee media uploaded', data });
+  })
+);
+
+// Bulk Employee Master CSV/Excel Import (ACID Transaction)
+router.post(
+  '/employees/bulk',
+  hrWrite,
+  idempotencyGuard(),
+  validateRequest(bulkEmployeesSchema),
+  catchAsync(async (req, res) => {
+    const rows = req.body.employees as z.infer<typeof bulkEmployeesSchema>['body']['employees'];
+    const upserted = await prisma.$transaction(
+      rows.map((e) => {
+        const code = e.empCode.toUpperCase();
+        return prisma.employeePayroll.upsert({
+          where: { empCode: code },
+          update: {
+            empName: e.empName,
+            designation: e.designation,
+            department: e.department,
+            section: e.section,
+            category: e.category,
+            unit: e.unit,
+            grossSalary: e.grossSalary,
+            ...(e.proximityCard ? { proximityCard: e.proximityCard } : {}),
+            payMode: e.payMode,
+            ...(e.phone ? { phone: e.phone } : {}),
+            status: e.status,
+          },
+          create: {
+            empCode: code,
+            empName: e.empName,
+            designation: e.designation,
+            department: e.department,
+            section: e.section,
+            category: e.category,
+            unit: e.unit,
+            grossSalary: e.grossSalary,
+            proximityCard: e.proximityCard,
+            payMode: e.payMode,
+            phone: e.phone,
+            status: e.status,
+          },
+        });
+      })
+    );
+
+    await Promise.all([
+      invalidateCachePrefix('erp:v1:payroll:'),
+      enqueueAuditLog({
+        userId: req.user?.userId,
+        action: 'BULK_EMPLOYEE_IMPORT',
+        entity: 'EmployeePayroll',
+        metadata: { count: upserted.length },
+      }),
+    ]);
+
+    sendResponse(res, {
+      statusCode: httpStatus.CREATED,
+      message: `Imported ${upserted.length} employees`,
+      data: { importedCount: upserted.length, employees: upserted },
+    });
   })
 );
 

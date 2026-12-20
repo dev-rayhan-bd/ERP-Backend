@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import httpStatus from 'http-status';
 import { z } from 'zod';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { auth } from '@/app/middlewares/auth';
 import { validateRequest } from '@/app/middlewares/validateRequest';
 import { idempotencyGuard } from '@/app/middlewares/idempotency';
@@ -9,13 +13,12 @@ import { sendResponse } from '@/app/utils/sendResponse';
 import {
   parseFormDataJson,
   uploadMediaOrDocMiddleware,
-  uploadImageToStorage,
 } from '@/app/utils/fileUpload';
 import { prisma } from '@/app/lib/prisma';
 import { AppError } from '@/app/errors/AppError';
 import { QueryBuilder } from '@/app/builder/QueryBuilder';
 import { getOrSetCache, invalidateCachePrefix } from '@/app/lib/redis';
-import { enqueueAuditLog } from '@/app/lib/queue';
+import { enqueueAuditLog, enqueueMediaUpload, getMediaQueueCounts } from '@/app/lib/queue';
 
 const router = Router();
 const hrWrite = auth('HR_ADMIN');
@@ -389,7 +392,39 @@ router.post(
   })
 );
 
-// Bulk Biometric & Employee Media/Document Upload (multipart: `image` + `data`)
+// List Uploaded Employee Media + BullMQ Queue Status (QueryBuilder Search, Filter, Sort, Pagination)
+router.get(
+  '/employees/media',
+  hrRead,
+  catchAsync(async (req, res) => {
+    const qb = new QueryBuilder(req.query)
+      .search(['empCode', 'fileName'])
+      .filter(['mediaType'])
+      .sort(['createdAt', 'empCode', 'fileName'], 'createdAt')
+      .paginate(10);
+    const opts = qb.build();
+
+    const [items, total, queueStats] = await Promise.all([
+      prisma.employeeMedia.findMany({
+        where: opts.where,
+        orderBy: opts.orderBy,
+        skip: opts.skip,
+        take: opts.take,
+      }),
+      prisma.employeeMedia.count({ where: opts.where }),
+      getMediaQueueCounts(),
+    ]);
+
+    sendResponse(res, {
+      statusCode: httpStatus.OK,
+      message: 'Employee media vault retrieved',
+      meta: qb.buildMeta(total),
+      data: { items, queueStats },
+    });
+  })
+);
+
+// Bulk Biometric & Employee Media/Document Upload (BullMQ Queued, multipart: `image` + `data`)
 router.post(
   '/employees/media',
   hrWrite,
@@ -401,20 +436,37 @@ router.post(
       throw new AppError(httpStatus.BAD_REQUEST, 'File is required');
     }
     const { empCode, mediaType } = req.body;
-    const uploaded = await uploadImageToStorage(req.file, `regards-erp/employees/${mediaType}`);
+    const safeName = req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const tempFilePath = path.join(os.tmpdir(), `regards-media-${crypto.randomUUID()}-${safeName}`);
+    await fs.writeFile(tempFilePath, req.file.buffer);
 
-    const data = await prisma.employeeMedia.upsert({
-      where: { empCode_mediaType: { empCode: empCode.toUpperCase(), mediaType } },
-      update: { fileName: req.file.originalname, url: uploaded.url },
-      create: {
-        empCode: empCode.toUpperCase(),
-        mediaType,
-        fileName: req.file.originalname,
-        url: uploaded.url,
-      },
+    const result = await enqueueMediaUpload({
+      tempFilePath,
+      originalname: req.file.originalname,
+      mimetype: req.file.mimetype,
+      empCode: empCode.toUpperCase(),
+      mediaType,
+      userId: req.user?.userId,
     });
 
-    sendResponse(res, { statusCode: httpStatus.CREATED, message: 'Employee media uploaded', data });
+    if (result.queued) {
+      sendResponse(res, {
+        statusCode: httpStatus.ACCEPTED,
+        message: 'Employee media queued for BullMQ processing',
+        data: {
+          id: `job-${result.jobId}`,
+          empCode: empCode.toUpperCase(),
+          mediaType,
+          fileName: req.file.originalname,
+          url: '',
+          queued: true,
+          jobId: result.jobId,
+        },
+      });
+      return;
+    }
+
+    sendResponse(res, { statusCode: httpStatus.CREATED, message: 'Employee media uploaded', data: result.record });
   })
 );
 

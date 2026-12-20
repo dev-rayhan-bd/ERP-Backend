@@ -24,7 +24,28 @@ export const PayrollService = {
       }),
       prisma.employeePayroll.count({ where: opts.where }),
     ]);
-    return { meta: qb.buildMeta(total), data: rows };
+
+    const empCodes = rows.map((r) => r.empCode);
+    const mediaRows = empCodes.length
+      ? await prisma.employeeMedia.findMany({
+          where: { empCode: { in: empCodes } },
+          select: { empCode: true, mediaType: true, url: true },
+        })
+      : [];
+    const mediaMap = new Map<string, { photo?: string; nominee?: string; signature?: string; thumb?: string }>();
+    for (const m of mediaRows) {
+      const cur = mediaMap.get(m.empCode) || {};
+      if (m.mediaType === 'photo' || m.mediaType === 'nominee' || m.mediaType === 'signature' || m.mediaType === 'thumb') {
+        cur[m.mediaType] = m.url;
+      }
+      mediaMap.set(m.empCode, cur);
+    }
+    const enriched = rows.map((r) => {
+      const m = mediaMap.get(r.empCode) || {};
+      return { ...r, photoUrl: m.photo || null, media: m };
+    });
+
+    return { meta: qb.buildMeta(total), data: enriched };
   },
 
   async createEmployee(payload: Record<string, unknown>, userId?: string) {
